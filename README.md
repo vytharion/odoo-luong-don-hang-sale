@@ -45,7 +45,22 @@ Expected output: `manifest OK` (without Odoo) or a clean install log ending in `
 
 Step through the lessons chronologically. Each commit leaves the addon installable.
 
-See the [article](https://odoo.nicedx.com/odoo-luong-don-hang-sale/) for the narrative and the bottom of this README's commit history (`git log --oneline`) for the per-lesson SHAs.
+| Step | Commit | Description |
+|---|---|---|
+| 1 | [`5cc8a13`](https://github.com/vytharion/odoo-luong-don-hang-sale/commit/5cc8a13) | Addon scaffold: manifest + package layout |
+| 2 | [`6f11cbf`](https://github.com/vytharion/odoo-luong-don-hang-sale/commit/6f11cbf) | `workflow_stage` computed field on sale.order |
+| 3 | [`35c3431`](https://github.com/vytharion/odoo-luong-don-hang-sale/commit/35c3431) | Auto-invoice via `action_confirm` override |
+| 4 | [`10d7dfc`](https://github.com/vytharion/odoo-luong-don-hang-sale/commit/10d7dfc) | Form + tree + search XML view inheritance |
+| 5 | [`5e0dc44`](https://github.com/vytharion/odoo-luong-don-hang-sale/commit/5e0dc44) | Payment follow-up `ir.cron` scheduled action |
+
+To replay a specific step:
+
+```bash
+git checkout 5cc8a13   # lesson 1
+odoo-bin -c odoo.conf -i sale_workflow_demo --stop-after-init -d test_db
+```
+
+See the [article](https://odoo.nicedx.com/odoo-luong-don-hang-sale/) for the narrative.
 
 ## Repo layout
 
