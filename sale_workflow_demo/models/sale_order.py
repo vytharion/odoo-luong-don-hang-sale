@@ -25,10 +25,9 @@ class SaleOrder(models.Model):
     `store=True` AND a sensible recompute trigger via @api.depends.
 
     Lesson 3 layers on `auto_invoice_on_confirm` — a per-order toggle that
-    creates a draft invoice the moment the user clicks Confirm. Implemented
-    as a small override of action_confirm so that the standard flow runs to
-    completion first; if the invoice draft step raises, the confirmation
-    still sticks and the user sees a non-fatal warning.
+    creates a draft invoice the moment the user clicks Confirm. Lesson 5
+    adds `_cron_follow_up_overdue_payments` — invoked by an ir.cron record
+    defined in data/ir_cron.xml.
     """
 
     _inherit = "sale.order"
@@ -55,7 +54,6 @@ class SaleOrder(models.Model):
 
     @staticmethod
     def _derive_stage(order):
-        """Pure helper — easy to unit test without touching the ORM cursor."""
         if order.state == "cancel":
             return "cancel"
         if order.state == "draft":
@@ -74,7 +72,6 @@ class SaleOrder(models.Model):
         return "invoiced"
 
     def action_confirm(self):
-        """Standard confirm + opt-in draft invoice creation."""
         result = super().action_confirm()
         candidates = self.filtered(lambda o: o.auto_invoice_on_confirm)
         if candidates:
@@ -82,8 +79,6 @@ class SaleOrder(models.Model):
         return result
 
     def _create_draft_invoice_safe(self):
-        """Wrap _create_invoices so a single failed order does NOT roll the
-        entire confirmation batch back. Failures land in the chatter."""
         for order in self:
             try:
                 order._create_invoices(final=False)
@@ -102,3 +97,48 @@ class SaleOrder(models.Model):
                     ) % exc,
                     message_type="notification",
                 )
+
+    # ------------------------------------------------------------------
+    # Lesson 5: scheduled payment follow-up.
+    # ------------------------------------------------------------------
+    @api.model
+    def _cron_follow_up_overdue_payments(self, days_overdue=7):
+        """Scan posted invoices linked to sale orders, find the ones whose
+        due date is more than `days_overdue` days in the past with a
+        not_paid / partial payment_state, and post an internal note tagging
+        the order's salesperson.
+
+        Implemented as @api.model so the cron job calls it on the model
+        directly. Returns the number of follow-ups posted — useful for the
+        Odoo cron log + for unit tests."""
+        today = fields.Date.today()
+        Move = self.env["account.move"]
+        overdue = Move.search([
+            ("move_type", "=", "out_invoice"),
+            ("state", "=", "posted"),
+            ("payment_state", "in", ("not_paid", "partial")),
+            ("invoice_date_due", "!=", False),
+        ])
+        overdue = overdue.filtered(
+            lambda m: (today - m.invoice_date_due).days > days_overdue
+        )
+        count = 0
+        for move in overdue:
+            orders = move.line_ids.sale_line_ids.order_id
+            for order in orders:
+                user = order.user_id
+                tag = "@%s " % user.partner_id.name if user else ""
+                order.message_post(
+                    body=(
+                        "%sInvoice %s is %d days overdue "
+                        "(due %s). Please follow up."
+                    ) % (
+                        tag, move.name,
+                        (today - move.invoice_date_due).days,
+                        move.invoice_date_due,
+                    ),
+                    message_type="notification",
+                )
+                count += 1
+        _logger.info("payment follow-up cron posted %d notes", count)
+        return count
